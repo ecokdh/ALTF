@@ -1,0 +1,5 @@
+# 줄바꿈을 LF로 통일합니다. (Windows에서 받아도 Prettier 포맷 검사가 깨지지 않도록)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.svg text eol=lf

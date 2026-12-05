@@ -1,0 +1,40 @@
+# 금감원 공시 예·적금 매일 동기화 (원페이저 06: 금감원 API → DB, 1일 1회)
+# GitHub 저장소 Settings → Secrets and variables → Actions에 아래 세 값을 등록하면 동작합니다.
+#   SUPABASE_URL, SUPABASE_SECRET_KEY, FSS_API_KEY
+# 인증키가 없으면 실패 대신 경고만 남기고 건너뜁니다. Actions 탭의 "Run workflow"로 직접 실행할 수도 있습니다.
+name: 금감원 상품 동기화
+
+on:
+  schedule:
+    - cron: "0 21 * * *" # 매일 21:00 UTC = 한국 시간 오전 6시
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: altf-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: altf-server/package-lock.json
+      - run: npm ci
+      - name: 예금·적금 동기화
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          FSS_API_KEY: ${{ secrets.FSS_API_KEY }}
+        run: |
+          if [ -z "$FSS_API_KEY" ] || [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "::warning::FSS_API_KEY 또는 SUPABASE_SECRET_KEY가 등록되지 않아 동기화를 건너뜁니다."
+            exit 0
+          fi
+          npm run sync:products

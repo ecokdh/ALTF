@@ -1,0 +1,6 @@
+# 2주차 방식: 자동 생성물·의존성은 포맷 검사에서 제외
+node_modules
+dist
+package-lock.json
+coverage
+*.sql

@@ -1,0 +1,26 @@
+# Render 배포 설정 (Blueprint). Render 대시보드 → New → Blueprint에서 이 저장소를 고르면 서버가 만들어집니다.
+# 비밀 값(sync: false)은 Render 화면에서 직접 입력합니다. 이 파일에는 절대 값을 적지 않습니다.
+services:
+  - type: web
+    name: altf-server
+    runtime: node
+    rootDir: altf-server
+    plan: free
+    region: singapore
+    # NODE_ENV=production이어도 TypeScript 빌드 도구(devDependencies)를 설치하도록 --include=dev
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: FSS_API_KEY
+        sync: false

@@ -1,0 +1,19 @@
+# ALTF 저장소에는 altf-client(화면)·altf-server(서버)와 문서만 올립니다.
+# 비밀 값·개인 문서·이전 시제품은 올리지 않습니다.
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+
+# 개인 문서(원페이저: 학번·이름 포함)와 원페이저 생성 도구
+*.pptx
+*.pdf
+build_onepager.js
+assets/
+
+# 처음 만든 JS 시제품 (altf-client/altf-server로 대체됨)
+altf-web/
+
+# Claude Code 개인 설정 (실행 구성 등)
+.claude/
