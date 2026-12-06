@@ -37,8 +37,15 @@ export interface CompareRow {
   rank: number;
   /** 1위와의 세후 수령액 차이 (원) */
   gapFromTop: number;
-  /** 입력 금액이 상품 가입 한도를 넘는지 */
+  /** 입력 금액이 상품 가입 한도를 넘는지 (넘으면 한도까지만 계산) */
   overLimit: boolean;
+  /** 실제 계산에 쓴 금액: 입력 금액과 가입 한도 중 작은 값 (적금은 월 납입액) */
+  appliedAmount: number;
+}
+
+/** 가입 한도를 넘는 금액은 넣을 수 없으므로 한도까지만 계산합니다. */
+export function cappedAmount(product: Pick<Product, 'maxLimit'>, amount: number): number {
+  return product.maxLimit !== null && product.maxLimit > 0 ? Math.min(amount, product.maxLimit) : amount;
 }
 
 /** URL 쿼리 → 비교 입력. 잘못된 값은 기본값으로 되돌려 화면이 깨지지 않게 합니다. */
@@ -94,12 +101,13 @@ export function evaluateProduct(
   selectedIds: number[] = [],
 ): Omit<CompareRow, 'rank' | 'gapFromTop'> | null {
   let best: Omit<CompareRow, 'rank' | 'gapFromTop'> | null = null;
+  const appliedAmount = cappedAmount(product, input.amount);
   for (const option of product.options) {
     if (option.saveTerm !== input.months) continue;
     const { baseRate, appliedRate } = rateFor(option, product.conditions, selectedIds);
     const result = calcMaturity({
       productType: product.productType,
-      amount: input.amount,
+      amount: appliedAmount,
       annualRate: appliedRate,
       months: input.months,
       interestType: option.interestType,
@@ -112,7 +120,8 @@ export function evaluateProduct(
         baseRate,
         appliedRate,
         result,
-        overLimit: product.maxLimit !== null && input.amount > product.maxLimit,
+        overLimit: appliedAmount < input.amount,
+        appliedAmount,
       };
     }
   }

@@ -1,15 +1,17 @@
-import { useMemo, useState } from 'react';
+import DataSourceNote from './DataSourceNote';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { ClipLoader } from 'react-spinners';
 import { toast } from 'react-toastify';
-import { FaEye, FaEyeSlash, FaPlus, FaSyncAlt } from 'react-icons/fa';
+import { FaEye, FaEyeSlash, FaMagic, FaPlus, FaSyncAlt } from 'react-icons/fa';
 import ConditionEditor from './ConditionEditor';
 import ManualProductForm from './ManualProductForm';
 import { adminAPI, type ConditionInput, type ManualProductInput } from '../services/adminApi';
 import { messageOf } from '../utils/errorMessage';
+import { needsWork } from '../lib/adminProducts';
 import { colors } from '../styles/theme';
-import type { Product, ProductType } from '../types';
+import type { ConditionBatchStatus, Product, ProductType } from '../types';
 
 const Section = styled.section`
   background: ${colors.white};
@@ -112,14 +114,25 @@ const Badge = styled.span<{ $tone: 'blue' | 'gray' | 'red' }>`
   color: ${(p) => (p.$tone === 'blue' ? colors.primary : p.$tone === 'red' ? colors.danger : colors.subText)};
 `;
 
+function batchSummary(b: ConditionBatchStatus): string {
+  const parts = [`저장 ${b.saved}`, `조건 없음 ${b.empty}`, `검토 필요 ${b.review}`];
+  if (b.failed) parts.push(`실패 ${b.failed}`);
+  return parts.join(' · ');
+}
+
 type Editing = { kind: 'conditions'; id: number } | { kind: 'product'; product?: Product } | null;
+
+const PAGE_SIZE = 50;
 
 function AdminProductsPanel() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Editing>(null);
   const [typeFilter, setTypeFilter] = useState<'' | ProductType>('');
-  const [onlyUntagged, setOnlyUntagged] = useState(false);
+  // 기본은 손봐야 하는 상품만 보여 줍니다. (정리된 상품·원문 없는 상품은 체크를 끄면 보임)
+  const [onlyUntagged, setOnlyUntagged] = useState(true);
   const [keyword, setKeyword] = useState('');
+  // 공시 상품이 수백 개라 한 번에 다 그리지 않고 나눠서 보여 줍니다.
+  const [visible, setVisible] = useState(PAGE_SIZE);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['admin-products'],
@@ -134,11 +147,41 @@ function AdminProductsPanel() {
   };
   const onError = (err: unknown) => toast.error(messageOf(err));
 
-  const syncMutation = useMutation({
-    mutationFn: adminAPI.sync,
-    onSuccess: ({ data: result }) => {
-      toast.success(`동기화 완료: 예금 ${result.deposit ?? 0}개 · 적금 ${result.savings ?? 0}개`);
+  // 우대조건 AI 일괄 정리: 진행 중이면 2초마다 진행 상황을 다시 받습니다.
+  const batchQuery = useQuery({
+    queryKey: ['ai-fill'],
+    queryFn: adminAPI.getConditionBatch,
+    refetchInterval: (query) => (query.state.data?.data.running ? 2000 : false),
+  });
+  const batch = batchQuery.data?.data;
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (!batch) return;
+    if (wasRunning.current && !batch.running) {
+      if (batch.stoppedReason) toast.error(`우대조건 AI 정리가 멈췄습니다: ${batch.stoppedReason}`);
+      else toast.success(`우대조건 AI 정리 완료: ${batchSummary(batch)}`);
       refresh();
+    }
+    wasRunning.current = batch.running;
+    // refresh는 매 렌더마다 새로 만들어지지만 내용이 같아 의존성에서 뺍니다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batch]);
+  const batchMutation = useMutation({
+    mutationFn: adminAPI.startConditionBatch,
+    onSuccess: ({ data: result }) => {
+      if (!result.running && result.pending === 0) toast.info('새로 정리할 상품이 없습니다.');
+      void queryClient.invalidateQueries({ queryKey: ['ai-fill'] });
+    },
+    onError,
+  });
+
+  const refreshMutation = useMutation({
+    mutationFn: adminAPI.refreshFss,
+    onSuccess: ({ data: result }) => {
+      toast.success(`금감원에서 다시 받았습니다: 예금 ${result.deposit}개 · 적금 ${result.savings}개`);
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: ['fss-source'] });
+      void queryClient.invalidateQueries({ queryKey: ['ai-fill'] });
     },
     onError,
   });
@@ -185,7 +228,7 @@ function AdminProductsPanel() {
     return (data?.data ?? []).filter(
       (p) =>
         (!typeFilter || p.productType === typeFilter) &&
-        (!onlyUntagged || p.conditions.length === 0) &&
+        (!onlyUntagged || needsWork(p)) &&
         (!word || p.productName.includes(word) || p.bankName.includes(word)),
     );
   }, [data, typeFilter, onlyUntagged, keyword]);
@@ -193,18 +236,54 @@ function AdminProductsPanel() {
   return (
     <>
       <Section aria-labelledby="sync-title">
-        <h2 id="sync-title">금감원 공시 동기화</h2>
+        <h2 id="sync-title">금감원 공시 정보</h2>
+        <DataSourceNote />
         <p className="help">
-          금융상품통합비교공시 API에서 은행·저축은행 예·적금을 받아 저장합니다. 노출 여부와 정리한 우대조건은
-          유지됩니다.
+          금감원 오픈 API 이용약관(제9조 ③)에 따라 공시 내용은 DB에 저장하지 않고, 서버가 실시간으로 받아
+          1시간마다 새로 고칩니다. DB에는 상품 코드와 우리가 정한 노출 여부·우대조건 정리만 남습니다.
         </p>
-        <Primary
-          type="button"
-          disabled={syncMutation.isPending}
-          onClick={() => syncMutation.mutate(undefined)}
-        >
-          <FaSyncAlt /> {syncMutation.isPending ? '동기화 중... (최대 1~2분)' : '지금 동기화'}
-        </Primary>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <Primary
+            type="button"
+            disabled={refreshMutation.isPending || batch?.running}
+            onClick={() => refreshMutation.mutate()}
+          >
+            <FaSyncAlt /> {refreshMutation.isPending ? '불러오는 중...' : '지금 다시 불러오기'}
+          </Primary>
+          <Primary
+            type="button"
+            disabled={batchMutation.isPending || batch?.running || !batch?.pending}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `아직 정리되지 않은 상품 ${batch?.pending ?? 0}개의 우대조건을 AI로 정리해 바로 저장할까요?
+이미 정리된 상품은 다시 돌리지 않습니다.`,
+                )
+              )
+                batchMutation.mutate();
+            }}
+          >
+            <FaMagic />{' '}
+            {batch?.running
+              ? `AI 정리 중... (${batch.done}/${batch.total})`
+              : `우대조건 AI 정리 (${batch?.pending ?? 0}개)`}
+          </Primary>
+        </div>
+        {batch?.running && (
+          <p className="help" role="status" style={{ marginTop: '0.5rem' }}>
+            {batch.done}/{batch.total}개 처리 · {batchSummary(batch)} — 창을 닫아도 서버에서 계속 진행됩니다.
+          </p>
+        )}
+        {!batch?.running && batch?.finishedAt && (
+          <p className="help" role="status" style={{ marginTop: '0.5rem' }}>
+            마지막 AI 정리: {batch.total}개 중 {batchSummary(batch)}
+            {batch.stoppedReason && ` (중단: ${batch.stoppedReason})`}
+          </p>
+        )}
+        <p className="help" style={{ marginTop: '0.5rem' }}>
+          [우대조건 AI 정리]는 원문이 있고 아직 우대조건이 없는 상품만 돌려 바로 저장합니다. 합계가 공시
+          최고금리를 넘는 등 이상한 결과는 저장하지 않고 "AI 검토 필요"로 남깁니다.
+        </p>
       </Section>
 
       {editing?.kind === 'product' && (
@@ -247,7 +326,7 @@ function AdminProductsPanel() {
               checked={onlyUntagged}
               onChange={(e) => setOnlyUntagged(e.target.checked)}
             />
-            우대조건 미정리만
+            정리 필요한 상품만
           </label>
           {editing?.kind !== 'product' && (
             <Primary type="button" onClick={() => setEditing({ kind: 'product' })}>
@@ -267,83 +346,100 @@ function AdminProductsPanel() {
         ) : products.length === 0 ? (
           <p className="help">조건에 맞는 상품이 없습니다.</p>
         ) : (
-          products.map((product) => (
-            <Row key={product.id} $hidden={!product.isPublished} aria-label={product.productName}>
-              <div className="top">
-                <div>
+          <>
+            {products.slice(0, visible).map((product) => (
+              <Row key={product.id} $hidden={!product.isPublished} aria-label={product.productName}>
+                <div className="top">
                   <div>
-                    <Badge $tone={product.source === 'fss' ? 'blue' : 'gray'}>
-                      {product.source === 'fss' ? '공시' : '직접 등록'}
-                    </Badge>
-                    <Badge $tone="gray">{product.productType === 'savings' ? '적금' : '예금'}</Badge>
-                    {!product.isPublished && <Badge $tone="red">숨김</Badge>}
-                    {product.conditions.length === 0 && <Badge $tone="red">우대조건 미정리</Badge>}
+                    <div>
+                      <Badge $tone={product.source === 'fss' ? 'blue' : 'gray'}>
+                        {product.source === 'fss' ? '공시' : '직접 등록'}
+                      </Badge>
+                      <Badge $tone="gray">{product.productType === 'savings' ? '적금' : '예금'}</Badge>
+                      {!product.isPublished && <Badge $tone="red">숨김</Badge>}
+                      {product.aiStatus === 'review' && product.conditions.length === 0 ? (
+                        <Badge $tone="red">AI 검토 필요</Badge>
+                      ) : product.conditions.length > 0 ? (
+                        product.aiStatus === 'saved' && <Badge $tone="blue">AI 정리</Badge>
+                      ) : !product.hasConditionText ? (
+                        <Badge $tone="gray">우대조건 없음</Badge>
+                      ) : product.aiStatus === 'empty' ? (
+                        <Badge $tone="gray">나눌 조건 없음</Badge>
+                      ) : (
+                        <Badge $tone="red">우대조건 미정리</Badge>
+                      )}
+                    </div>
+                    <strong>
+                      {product.bankName} · {product.productName}
+                    </strong>
+                    <br />
+                    <small>
+                      #{product.id} · 금리 옵션 {product.options.length}개 · 우대조건{' '}
+                      {product.conditions.length}개
+                      {product.disclosureMonth && ` · 공시 ${product.disclosureMonth}`}
+                    </small>
                   </div>
-                  <strong>
-                    {product.bankName} · {product.productName}
-                  </strong>
-                  <br />
-                  <small>
-                    #{product.id} · 금리 옵션 {product.options.length}개 · 우대조건{' '}
-                    {product.conditions.length}개
-                    {product.disclosureMonth && ` · 공시 ${product.disclosureMonth}`}
-                  </small>
-                </div>
-                <div className="actions">
-                  <button
-                    type="button"
-                    aria-pressed={product.isPublished}
-                    disabled={publishMutation.isPending}
-                    onClick={() =>
-                      publishMutation.mutate({ id: product.id, isPublished: !product.isPublished })
-                    }
-                  >
-                    {product.isPublished ? (
+                  <div className="actions">
+                    <button
+                      type="button"
+                      aria-pressed={product.isPublished}
+                      disabled={publishMutation.isPending}
+                      onClick={() =>
+                        publishMutation.mutate({ id: product.id, isPublished: !product.isPublished })
+                      }
+                    >
+                      {product.isPublished ? (
+                        <>
+                          <FaEyeSlash /> 숨기기
+                        </>
+                      ) : (
+                        <>
+                          <FaEye /> 노출하기
+                        </>
+                      )}
+                    </button>
+                    <button type="button" onClick={() => setEditing({ kind: 'conditions', id: product.id })}>
+                      우대조건 정리
+                    </button>
+                    {product.source === 'manual' && (
                       <>
-                        <FaEyeSlash /> 숨기기
-                      </>
-                    ) : (
-                      <>
-                        <FaEye /> 노출하기
+                        <button type="button" onClick={() => setEditing({ kind: 'product', product })}>
+                          수정
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={deleteMutation.isPending}
+                          onClick={() => {
+                            if (
+                              window.confirm(`'${product.productName}'을(를) 삭제할까요? 되돌릴 수 없습니다.`)
+                            ) {
+                              deleteMutation.mutate(product.id);
+                            }
+                          }}
+                        >
+                          삭제
+                        </button>
                       </>
                     )}
-                  </button>
-                  <button type="button" onClick={() => setEditing({ kind: 'conditions', id: product.id })}>
-                    우대조건 정리
-                  </button>
-                  {product.source === 'manual' && (
-                    <>
-                      <button type="button" onClick={() => setEditing({ kind: 'product', product })}>
-                        수정
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => {
-                          if (
-                            window.confirm(`'${product.productName}'을(를) 삭제할까요? 되돌릴 수 없습니다.`)
-                          ) {
-                            deleteMutation.mutate(product.id);
-                          }
-                        }}
-                      >
-                        삭제
-                      </button>
-                    </>
-                  )}
+                  </div>
                 </div>
-              </div>
-              {editing?.kind === 'conditions' && editing.id === product.id && (
-                <ConditionEditor
-                  product={product}
-                  saving={conditionsMutation.isPending}
-                  onSave={(conditions) => conditionsMutation.mutate({ id: product.id, conditions })}
-                  onCancel={() => setEditing(null)}
-                />
-              )}
-            </Row>
-          ))
+                {editing?.kind === 'conditions' && editing.id === product.id && (
+                  <ConditionEditor
+                    product={product}
+                    saving={conditionsMutation.isPending}
+                    onSave={(conditions) => conditionsMutation.mutate({ id: product.id, conditions })}
+                    onCancel={() => setEditing(null)}
+                  />
+                )}
+              </Row>
+            ))}
+            {products.length > visible && (
+              <Primary type="button" onClick={() => setVisible((n) => n + PAGE_SIZE)}>
+                더 보기 ({visible}/{products.length})
+              </Primary>
+            )}
+          </>
         )}
       </Section>
     </>

@@ -44,9 +44,15 @@ describe('evaluateProduct', () => {
     const row = evaluateProduct(sampleProductById(3), input)!;
     assert.equal(row.option.interestType, 'M');
   });
-  test('가입 한도를 넘으면 표시한다', () => {
-    assert.equal(evaluateProduct(sampleProductById(1), { ...input, amount: 2_000_000 })!.overLimit, true);
-    assert.equal(evaluateProduct(sampleProductById(1), input)!.overLimit, false);
+  test('가입 한도를 넘으면 표시하고 한도까지만 계산한다', () => {
+    const over = evaluateProduct(sampleProductById(1), { ...input, amount: 2_000_000 })!;
+    const atLimit = evaluateProduct(sampleProductById(1), { ...input, amount: 1_000_000 })!;
+    assert.equal(over.overLimit, true);
+    assert.equal(over.appliedAmount, 1_000_000);
+    assert.equal(over.result.total, atLimit.result.total);
+    const normal = evaluateProduct(sampleProductById(1), input)!;
+    assert.equal(normal.overLimit, false);
+    assert.equal(normal.appliedAmount, input.amount);
   });
 });
 

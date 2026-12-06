@@ -7,6 +7,7 @@ const router = Router();
 router.use(isAuthenticated);
 router.put("/profile", controller.updateProfile);
 router.delete("/account", controller.deactivate);
+router.post("/alerts/test", controller.testAlert);
 router.get("/all", requireAdmin, controller.list);
 router.put("/:userId/type", requireAdmin, controller.changeType);
 export default router;

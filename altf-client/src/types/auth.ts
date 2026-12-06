@@ -11,6 +11,8 @@ export interface AppUser {
   provider: string;
   userType: UserType;
   isActive: boolean;
+  /** 만기 알림 메일 수신 동의 (기본 꺼짐) */
+  emailAlerts: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -11,6 +11,9 @@ export const banks = asyncHandler(async (_req, res) => {
 export const get = asyncHandler<{ id: string }>(async (req, res) => {
   res.json({ data: await service.getProductById(req.params.id) });
 });
+export const source = asyncHandler(async (_req, res) => {
+  res.json({ data: await service.getSourceStatus() });
+});
 export const popular = asyncHandler(async (req, res) => {
   res.json({ data: await service.listPopular(req.query as Record<string, unknown>) });
 });

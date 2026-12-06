@@ -1,0 +1,36 @@
+# 매일 오전 9시(한국 시간) 만기 알림 메일을 보냅니다.
+# 저장소 Settings → Secrets and variables → Actions에 아래 값을 등록하세요.
+#   SUPABASE_URL, SUPABASE_SECRET_KEY, SMTP_USER, SMTP_PASS, CLIENT_URL
+# 우리 DB의 "내 상품" 기록만 읽으며, 금감원 공시 정보는 쓰지 않습니다.
+name: maturity-alerts
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: altf-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: altf-server/package-lock.json
+      - run: npm ci
+      - name: 만기 알림 발송
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          CLIENT_URL: ${{ secrets.CLIENT_URL }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SMTP_USER" ]; then
+            echo "::warning::Secrets가 없어 만기 알림을 건너뜁니다."
+            exit 0
+          fi
+          npm run alerts:send

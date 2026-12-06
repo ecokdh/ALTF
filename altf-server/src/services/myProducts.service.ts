@@ -3,6 +3,7 @@ import MyProduct from "../models/myProduct.model";
 import type { MyProductInsert, ProductType, TaxType } from "../types/database.types";
 import HttpError from "../utils/httpError";
 import { numberField, numericId, objectBody, textField } from "../utils/input";
+import { getProductById } from "./products.service";
 
 const TAX_TYPES: TaxType[] = ["normal", "preferential", "taxFree"];
 const PRODUCT_TYPES: ProductType[] = ["deposit", "savings"];
@@ -42,21 +43,14 @@ export async function parseMyProductInput(body: unknown): Promise<MyProductInput
     throw new HttpError(400, "'taxType'은 normal, preferential, taxFree 중 하나여야 합니다.");
 
   if (input.productId !== undefined && input.productId !== null) {
-    const productId = numericId(String(input.productId));
-    const { data, error } = await getSupabase()
-      .from("products")
-      .select("id, product_type, bank_name, product_name")
-      .eq("id", productId)
-      .eq("is_published", true)
-      .maybeSingle();
-    if (error) throwDatabaseError(error);
-    if (!data) throw new HttpError(404, "상품을 찾을 수 없습니다.");
+    // 공시 상품은 금감원에서 받은 이름을 씁니다. 가입 기록은 사용자 본인의 기록이므로 이름을 함께 남깁니다.
+    const product = await getProductById(String(input.productId));
     return {
       ...common,
-      product_id: productId,
-      product_type: data.product_type,
-      bank_name: data.bank_name,
-      product_name: data.product_name,
+      product_id: product.id,
+      product_type: product.productType,
+      bank_name: product.bankName,
+      product_name: product.productName,
     };
   }
 

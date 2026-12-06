@@ -1,9 +1,10 @@
 import asyncHandler from "../utils/asyncHandler";
 import * as admin from "../services/admin.service";
-import * as products from "../services/products.service";
+import * as conditionBatch from "../services/conditionBatch.service";
+import * as conditionParser from "../services/conditionParser.service";
 
 export const listProducts = asyncHandler(async (req, res) => {
-  res.json({ data: await products.listAllProducts(req.query as Record<string, unknown>) });
+  res.json({ data: await conditionBatch.listAdminProducts(req.query as Record<string, unknown>) });
 });
 export const createProduct = asyncHandler(async (req, res) => {
   const id = await admin.saveManualProduct(null, req.body);
@@ -22,6 +23,15 @@ export const setPublished = asyncHandler<{ id: string }>(async (req, res) => {
 export const replaceConditions = asyncHandler<{ id: string }>(async (req, res) => {
   res.json({ data: { saved: await admin.replaceConditions(req.params.id, req.body) } });
 });
-export const sync = asyncHandler(async (req, res) => {
-  res.json({ data: await admin.runFssSync(req.body) });
+export const suggestConditions = asyncHandler<{ id: string }>(async (req, res) => {
+  res.json({ data: await conditionParser.suggestForProduct(req.params.id) });
+});
+export const refreshFss = asyncHandler(async (_req, res) => {
+  res.json({ data: await admin.refreshFss() });
+});
+export const conditionBatchStatus = asyncHandler(async (_req, res) => {
+  res.json({ data: await conditionBatch.getBatchStatus() });
+});
+export const startConditionBatch = asyncHandler(async (_req, res) => {
+  res.status(202).json({ data: await conditionBatch.startBatch() });
 });

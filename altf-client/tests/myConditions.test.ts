@@ -12,6 +12,18 @@ describe('"내 조건" 종류 찾기', () => {
     assert.deepEqual(conditionTypesOf('카드 결제 실적'), ['card']);
     assert.deepEqual(conditionTypesOf('자동이체 등록'), ['autoTransfer']);
     assert.deepEqual(conditionTypesOf('알 수 없는 조건'), []);
+    // 늘어난 종류와 보강한 낱말
+    assert.deepEqual(conditionTypesOf('연금 수령 계좌 지정'), ['salary']);
+    assert.deepEqual(conditionTypesOf('첫가입'), ['newCustomer']);
+    assert.deepEqual(conditionTypesOf('만19~34세 MZ고객'), ['youth']);
+    assert.deepEqual(conditionTypesOf('아파트 관리비 납부'), ['autoTransfer']);
+    assert.deepEqual(conditionTypesOf('1천만원 이상 1년이상'), ['amount']);
+    assert.deepEqual(conditionTypesOf('월부금 50만원 이상'), ['amount']);
+    assert.deepEqual(conditionTypesOf('만기 후 12개월 이상 재예치'), ['keep']);
+    assert.deepEqual(conditionTypesOf('18세 이하 자녀 2명 이상'), ['family']);
+    assert.deepEqual(conditionTypesOf('개인정보 수집이용동의'), ['marketing']);
+    // 카드 결제 금액은 가입금액이 아님
+    assert.deepEqual(conditionTypesOf('카드 결제 10만원 이상'), ['card']);
   });
 });
 

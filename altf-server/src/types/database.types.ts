@@ -27,10 +27,8 @@ export type ProductRow = {
   created_at: string;
   updated_at: string;
 };
-export type ProductInsert = Pick<
-  ProductRow,
-  "product_type" | "fin_co_no" | "fin_prdt_cd" | "bank_name" | "product_name"
-> &
+// 공시 상품 행은 코드만 넣으므로 이름은 선택입니다. (직접 등록 상품의 이름 필수는 DB 제약이 검사)
+export type ProductInsert = Pick<ProductRow, "product_type" | "fin_co_no" | "fin_prdt_cd"> &
   Partial<Omit<ProductRow, "id" | "created_at" | "updated_at">>;
 
 export type ProductOptionRow = {
@@ -64,12 +62,29 @@ export type ProfileRow = {
   provider: string;
   user_type: UserType;
   is_active: boolean;
+  email_alerts: boolean;
   created_at: string;
   updated_at: string;
 };
 export type ProfileInsert = Pick<ProfileRow, "id" | "name"> & Partial<Omit<ProfileRow, "id" | "name">>;
 
 export type TaxType = "normal" | "preferential" | "taxFree";
+export type AlertKind = "d30" | "d7" | "d0";
+export type MaturityAlertLogRow = {
+  my_product_id: number;
+  kind: AlertKind;
+  maturity_date: string;
+  sent_at: string;
+};
+export type ConditionAiStatus = "saved" | "empty" | "review";
+export type ConditionAiRunRow = {
+  product_id: number;
+  text_hash: string;
+  status: ConditionAiStatus;
+  condition_count: number;
+  model: string;
+  ran_at: string;
+};
 export type MyProductRow = {
   id: number;
   user_id: string;
@@ -148,12 +163,18 @@ export interface Database {
       my_products: Table<MyProductRow, MyProductInsert>;
       product_requests: Table<ProductRequestRow, ProductRequestInsert, Partial<ProductRequestRow>>;
       app_events: Table<AppEventRow, AppEventInsert>;
+      maturity_alert_log: Table<MaturityAlertLogRow, Omit<MaturityAlertLogRow, "sent_at">>;
+      condition_ai_runs: Table<ConditionAiRunRow, Omit<ConditionAiRunRow, "ran_at"> & { ran_at?: string }>;
     };
     Views: Record<never, never>;
     Functions: {
-      altf_sync_fss_products: {
-        Args: { p_products: Json };
+      altf_register_fss_codes: {
+        Args: { p_codes: Json };
         Returns: number;
+      };
+      altf_fss_registry: {
+        Args: Record<never, never>;
+        Returns: Json;
       };
       altf_save_manual_product: {
         Args: { p_id: number | null; p_product: Json };

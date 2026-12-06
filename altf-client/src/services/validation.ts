@@ -4,7 +4,7 @@
  * 화면에 쓰기 전에 한 번 더 확인합니다. 형식이 다르면 잘못된 금액을 보여 주는 대신 오류를 냅니다.
  */
 import type { AppUser } from '../types/auth';
-import type { MyProduct, PopularProduct, Product, ProductRequest } from '../types';
+import type { AdminProduct, FssSource, MyProduct, PopularProduct, Product, ProductRequest } from '../types';
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -43,6 +43,20 @@ export function isProduct(value: unknown): value is Product {
   );
 }
 
+export function isFssSource(value: unknown): value is FssSource {
+  return (
+    isRecord(value) &&
+    (value.status === 'live' ||
+      value.status === 'stale' ||
+      value.status === 'unavailable' ||
+      value.status === 'disabled') &&
+    (value.fetchedAt === null || isStr(value.fetchedAt)) &&
+    (value.disclosureMonth === null || isStr(value.disclosureMonth)) &&
+    isNum(value.productCount) &&
+    isStr(value.attribution)
+  );
+}
+
 export function isPopularProduct(value: unknown): value is PopularProduct {
   return isRecord(value) && isNum(value.holders) && isProduct(value);
 }
@@ -65,6 +79,18 @@ export function isMyProduct(value: unknown): value is MyProduct {
     isDate(value.startDate) &&
     isDate(value.maturityDate) &&
     isStr(value.memo)
+  );
+}
+
+export function isAdminProduct(value: unknown): value is AdminProduct {
+  return (
+    isProduct(value) &&
+    isRecord(value) &&
+    (value.aiStatus === null ||
+      value.aiStatus === 'saved' ||
+      value.aiStatus === 'empty' ||
+      value.aiStatus === 'review') &&
+    typeof value.hasConditionText === 'boolean'
   );
 }
 

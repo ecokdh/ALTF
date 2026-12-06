@@ -42,7 +42,7 @@ export interface ProductFilters {
   bank?: string;
 }
 
-// 금감원 API 응답을 정규화한 동기화 입력 (altf_sync_fss_products의 p_products 원소)
+// 금감원 API 응답을 정규화한 공시 상품 (서버 메모리에만 잠깐 두고 DB에는 저장하지 않음)
 export interface FssProductInput {
   productType: ProductType;
   finCoNo: string;
@@ -58,4 +58,14 @@ export interface FssProductInput {
   maxLimit: number | null;
   disclosureMonth: string;
   options: ProductOption[];
+}
+
+/** 공시 상품의 우리 쪽 정보 (altf_fss_registry 결과의 원소) */
+export interface FssRegistryEntry {
+  id: number;
+  productType: ProductType;
+  finCoNo: string;
+  finPrdtCd: string;
+  isPublished: boolean;
+  conditions: PreferentialCondition[];
 }

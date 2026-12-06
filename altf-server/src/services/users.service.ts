@@ -11,17 +11,28 @@ export function avatarField(value: unknown): string {
   return avatar;
 }
 
-/** 내 정보 수정: 이름·프로필 사진만 바꿀 수 있습니다. (역할·이메일은 바꿀 수 없음) */
-export async function updateProfile(id: string, body: unknown): Promise<AppUser> {
+/** 내 정보 수정: 이름·프로필 사진·만기 알림 메일 수신만 바꿀 수 있습니다. (역할·이메일은 바꿀 수 없음) */
+export async function updateProfile(id: string, body: unknown, email = ""): Promise<AppUser> {
   const input = objectBody(body);
-  const update: { name?: string; avatar?: string } = {};
+  const update: { name?: string; avatar?: string; email_alerts?: boolean } = {};
   if (input.name !== undefined) {
     const name = textField(input.name, "name", true, 80);
     if (name.length < 2) throw new HttpError(400, "이름은 최소 2자입니다.");
     update.name = name;
   }
   if (input.avatar !== undefined) update.avatar = avatarField(input.avatar);
-  if (!Object.keys(update).length) throw new HttpError(400, "수정할 이름 또는 프로필 사진을 입력하세요.");
+  if (input.emailAlerts !== undefined) {
+    if (typeof input.emailAlerts !== "boolean")
+      throw new HttpError(400, "'emailAlerts'는 true 또는 false여야 합니다.");
+    if (input.emailAlerts && !email.includes("@"))
+      throw new HttpError(
+        400,
+        "계정에 이메일 주소가 없어 알림 메일을 받을 수 없습니다. (네이버 로그인은 이메일을 주지 않아요)",
+      );
+    update.email_alerts = input.emailAlerts;
+  }
+  if (!Object.keys(update).length)
+    throw new HttpError(400, "수정할 이름, 프로필 사진 또는 알림 설정을 입력하세요.");
   const { data, error } = await getSupabase()
     .from("profiles")
     .update(update)

@@ -1,3 +1,4 @@
+import { FSS_ATTRIBUTION } from '../lib/dataSource';
 import { Link } from 'react-router-dom';
 import styled from '@emotion/styled';
 import { TAX_RATES } from '../lib/interest';
@@ -102,7 +103,10 @@ export default function AboutPage() {
       <Card aria-labelledby="data">
         <h2 id="data">데이터 출처</h2>
         <ul>
-          <li>은행·저축은행 예·적금: 금융감독원 「금융상품통합비교공시」 Open API (관리자가 동기화)</li>
+          <li>
+            은행·저축은행 예·적금: {FSS_ATTRIBUTION}. 서버가 금융감독원 오픈 API에서 실시간으로 받아 보여
+            주며(1시간마다 새로 받음), 오픈 API 이용약관에 따라 공시 내용을 따로 저장하지 않습니다.
+          </li>
           <li>정책 상품: 관리자가 공식 안내를 보고 직접 등록 (예시 데이터 포함)</li>
           <li>우대조건: 공시 원문을 관리자가 읽고 체크할 수 있는 항목으로 정리</li>
           <li>

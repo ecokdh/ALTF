@@ -1,7 +1,7 @@
 import { hasApiServer, publicApi } from './http';
 import { sampleBanks, sampleProductById, sampleProducts } from '../data/sampleProducts';
-import { arrayOf, expectData, isPopularProduct, isProduct } from './validation';
-import type { ApiResponse, EntityId, PopularProduct, Product, ProductFilters } from '../types';
+import { arrayOf, expectData, isFssSource, isPopularProduct, isProduct } from './validation';
+import type { ApiResponse, EntityId, FssSource, PopularProduct, Product, ProductFilters } from '../types';
 
 const isString = (value: unknown): value is string => typeof value === 'string';
 
@@ -29,6 +29,11 @@ export const productAPI = {
   getPopular: async (): Promise<ApiResponse<PopularProduct[]>> => {
     if (!hasApiServer) return { data: [] };
     return expectData((await publicApi.get('/api/products/popular')).data, arrayOf(isPopularProduct));
+  },
+  /** 금감원 공시 정보 상태와 출처 문구. 서버가 없으면 샘플 데이터이므로 null입니다. */
+  getSource: async (): Promise<ApiResponse<FssSource | null>> => {
+    if (!hasApiServer) return { data: null };
+    return expectData((await publicApi.get('/api/products/source')).data, isFssSource);
   },
 };
 

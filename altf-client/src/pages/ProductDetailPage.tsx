@@ -1,3 +1,4 @@
+import { FSS_ATTRIBUTION } from '../lib/dataSource';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { ClipLoader } from 'react-spinners';
 import { productAPI } from '../services/productApi';
 import { readConditionSelection, saveConditionSelection } from '../services/conditionStore';
 import {
+  cappedAmount,
   INTEREST_LABELS,
   JOIN_DENY_LABELS,
   parseCompareInput,
@@ -204,8 +206,11 @@ function ProductDetailPage() {
 
   const product = data.data;
   const selectedIds = selection[product.id] ?? [];
+  // 가입 한도를 넘는 금액은 한도까지만 계산합니다. (비교 화면과 같은 기준)
+  const amount = cappedAmount(product, input.amount);
   const amountLabel =
-    product.productType === 'savings' ? `월 ${formatWon(input.amount)}` : formatWon(input.amount);
+    (product.productType === 'savings' ? `월 ${formatWon(amount)}` : formatWon(amount)) +
+    (amount < input.amount ? ` (가입 한도, 입력 ${formatWon(input.amount)})` : '');
 
   return (
     <Container>
@@ -220,7 +225,7 @@ function ProductDetailPage() {
         <h1>{product.productName}</h1>
         <p>
           {product.source === 'fss'
-            ? `금융감독원 공시 ${product.disclosureMonth.slice(0, 4)}년 ${product.disclosureMonth.slice(4)}월 기준`
+            ? `출처: ${FSS_ATTRIBUTION} (${product.disclosureMonth.slice(0, 4)}년 ${Number(product.disclosureMonth.slice(4))}월 공시)`
             : '관리자가 직접 등록한 상품'}
         </p>
       </Head>
@@ -268,7 +273,7 @@ function ProductDetailPage() {
               const { baseRate, appliedRate } = rateFor(option, product.conditions, selectedIds);
               const result = calcMaturity({
                 productType: product.productType,
-                amount: input.amount,
+                amount,
                 annualRate: appliedRate,
                 months: option.saveTerm,
                 interestType: option.interestType,
@@ -296,7 +301,7 @@ function ProductDetailPage() {
                         productId: product.id,
                         appliedRate,
                         interestType: option.interestType,
-                        input: { amount: input.amount, months: option.saveTerm, taxType: input.taxType },
+                        input: { amount, months: option.saveTerm, taxType: input.taxType },
                       })}
                     >
                       가입했어요

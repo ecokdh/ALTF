@@ -3,7 +3,7 @@
 // 실제 PostgreSQL 스키마·트랜잭션은 tests/schema.postgres.ts에서 따로 검증합니다.
 type Row = Record<string, unknown>;
 type Filter = (row: Row) => boolean;
-type Mode = "select" | "insert" | "update" | "delete";
+type Mode = "select" | "insert" | "update" | "delete" | "upsert";
 // insert 때 실제 DB가 채워 주는 기본값 (schema.sql의 default)
 const DEFAULTS: Record<string, Row> = {
   product_requests: {
@@ -18,8 +18,50 @@ const DEFAULTS: Record<string, Row> = {
 
 export function createFakeSupabase(tables: Record<string, Row[]>) {
   const rpc = jest.fn(async (name: string, args: Record<string, unknown>) => {
-    if (name === "altf_sync_fss_products")
-      return { data: (args.p_products as unknown[]).length, error: null };
+    if (name === "altf_register_fss_codes") {
+      const products = (tables.products ??= []);
+      let added = 0;
+      for (const code of args.p_codes as { productType: string; finCoNo: string; finPrdtCd: string }[]) {
+        const exists = products.some(
+          (p) =>
+            p.product_type === code.productType &&
+            p.fin_co_no === code.finCoNo &&
+            p.fin_prdt_cd === code.finPrdtCd,
+        );
+        if (exists) continue;
+        products.push({
+          ...product(Math.max(0, ...products.map((p) => Number(p.id))) + 1, {
+            source: "fss",
+            product_type: code.productType,
+            fin_co_no: code.finCoNo,
+            fin_prdt_cd: code.finPrdtCd,
+            bank_name: "",
+            product_name: "",
+            join_way: "",
+            join_member: "",
+          }),
+        });
+        added += 1;
+      }
+      return { data: added, error: null };
+    }
+    if (name === "altf_fss_registry") {
+      const conditions = tables.preferential_conditions ?? [];
+      const data = (tables.products ?? [])
+        .filter((p) => p.source === "fss")
+        .map((p) => ({
+          id: p.id,
+          productType: p.product_type,
+          finCoNo: p.fin_co_no,
+          finPrdtCd: p.fin_prdt_cd,
+          isPublished: p.is_published,
+          conditions: conditions
+            .filter((c) => c.product_id === p.id)
+            .sort((a, b) => Number(a.sort_order) - Number(b.sort_order))
+            .map((c) => ({ id: c.id, label: c.label, rate: Number(c.rate) })),
+        }));
+      return { data, error: null };
+    }
     if (name === "altf_replace_conditions")
       return { data: (args.p_conditions as unknown[]).length, error: null };
     return { data: 1, error: null };
@@ -29,24 +71,37 @@ export function createFakeSupabase(tables: Record<string, Row[]>) {
     const rows = (tables[table] ??= []);
     const filters: Filter[] = [];
     let mode: Mode = "select";
-    let payload: Row = {};
+    let payload: Row | Row[] = {};
+    let conflictKey = "id";
 
     const matching = () => rows.filter((row) => filters.every((f) => f(row)));
     const run = (): { data: Row[]; error: null } => {
       if (mode === "insert") {
-        const id = Math.max(0, ...rows.map((r) => Number(r.id))) + 1;
-        const row = {
-          id,
-          created_at: "2026-11-30T00:00:00Z",
-          updated_at: "2026-11-30T00:00:00Z",
-          ...DEFAULTS[table],
-          ...payload,
-        };
-        rows.push(row);
-        return { data: [structuredClone(row)], error: null };
+        // 여러 행을 한 번에 넣는 insert([...])도 지원합니다.
+        const inserted = (Array.isArray(payload) ? payload : [payload]).map((values) => {
+          const id = Math.max(0, ...rows.map((r) => Number(r.id) || 0)) + 1;
+          const row = {
+            id,
+            created_at: "2026-11-30T00:00:00Z",
+            updated_at: "2026-11-30T00:00:00Z",
+            ...DEFAULTS[table],
+            ...values,
+          };
+          rows.push(row);
+          return structuredClone(row);
+        });
+        return { data: inserted, error: null };
+      }
+      if (mode === "upsert") {
+        // upsert(values, { onConflict }) : 같은 키가 있으면 바꾸고, 없으면 넣습니다.
+        const values = payload as Row;
+        const existing = rows.find((r) => r[conflictKey] === values[conflictKey]);
+        if (existing) Object.assign(existing, values);
+        else rows.push({ ...values });
+        return { data: [structuredClone(existing ?? values)], error: null };
       }
       const found = matching();
-      if (mode === "update") found.forEach((row) => Object.assign(row, payload));
+      if (mode === "update") found.forEach((row) => Object.assign(row, payload as Row));
       if (mode === "delete") {
         for (const row of found) rows.splice(rows.indexOf(row), 1);
       }
@@ -55,9 +110,15 @@ export function createFakeSupabase(tables: Record<string, Row[]>) {
 
     const builder = {
       select: () => builder,
-      insert: (values: Row) => {
+      insert: (values: Row | Row[]) => {
         mode = "insert";
         payload = values;
+        return builder;
+      },
+      upsert: (values: Row, options?: { onConflict?: string }) => {
+        mode = "upsert";
+        payload = values;
+        conflictKey = options?.onConflict ?? "id";
         return builder;
       },
       update: (values: Row) => {
@@ -117,10 +178,21 @@ const product = (id: number, overrides: Row = {}): Row => ({
   ...overrides,
 });
 
+const fssRow = (finCoNo: string, finPrdtCd: string, overrides: Row = {}): Row => ({
+  source: "fss",
+  fin_co_no: finCoNo,
+  fin_prdt_cd: finPrdtCd,
+  bank_name: "",
+  product_name: "",
+  join_way: "",
+  join_member: "",
+  ...overrides,
+});
+
 export const USER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const USER_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
-/** 테스트용 기본 데이터: 적금 2개(12·24개월 / 6개월), 예금 1개, 숨김 상품 1개, 공시 상품 1개(숨김) + 사용자별 내 상품 */
+/** 테스트용 기본 데이터: 직접 등록 적금 2개(12·24개월 / 6개월)·예금 1개·숨김 1개, 공시 상품 코드 2개(5 숨김, 6 노출) + 사용자별 내 상품 */
 export function sampleTables(): Record<string, Row[]> {
   return {
     products: [
@@ -128,7 +200,9 @@ export function sampleTables(): Record<string, Row[]> {
       product(2, { bank_name: "B저축은행" }),
       product(3, { product_type: "deposit" }),
       product(4, { is_published: false }),
-      product(5, { source: "fss", is_published: false }),
+      // 공시 상품은 코드·노출 여부만 저장합니다. (이름·금리는 금감원에서 실시간으로)
+      product(5, fssRow("0010001", "FSS-SAV", { is_published: false })),
+      product(6, fssRow("0010002", "FSS-DEP", { product_type: "deposit" })),
     ],
     product_options: [
       // numeric 열이 문자열로 오는 경우도 모델이 숫자로 바꾸는지 확인합니다.
@@ -182,6 +256,7 @@ export function sampleTables(): Record<string, Row[]> {
         provider: "email",
         user_type: "user",
         is_active: true,
+        email_alerts: false,
         created_at: "2026-11-01",
         updated_at: "2026-11-01",
       },
@@ -193,6 +268,7 @@ export function sampleTables(): Record<string, Row[]> {
         provider: "custom:naver",
         user_type: "admin",
         is_active: true,
+        email_alerts: false,
         created_at: "2026-11-02",
         updated_at: "2026-11-02",
       },

@@ -6,9 +6,10 @@ import type {
   ProductRow,
   ProductType,
 } from "../types/database.types";
-import type { FssProductInput, ProductFilters } from "../types/product.types";
+import type { FssRegistryEntry, ProductFilters } from "../types/product.types";
 import HttpError from "../utils/httpError";
 import { numberField, numericId, textField } from "../utils/input";
+import { FSS_ATTRIBUTION, getFssCatalog } from "./fssCatalog.service";
 
 const PRODUCT_TYPES: ProductType[] = ["deposit", "savings"];
 
@@ -61,60 +62,135 @@ async function withChildren(rows: ProductRow[]): Promise<Product[]> {
   );
 }
 
-/**
- * 노출 중인 상품 목록. 세후 실수령액 정렬은 사용자 입력(금액·기간)에 따라 달라지므로
- * 클라이언트의 계산 모듈이 담당하고, 서버는 조건에 맞는 상품과 금리 정보만 제공합니다.
- */
-export async function listProducts(query: Record<string, unknown>): Promise<Product[]> {
-  const filters = parseFilters(query);
-  let request = getSupabase().from("products").select("*").eq("is_published", true);
-  if (filters.type) request = request.eq("product_type", filters.type);
-  if (filters.bank) request = request.eq("bank_name", filters.bank);
-  const { data, error } = await request.order("id", { ascending: true });
+const codeKey = (item: { productType: ProductType; finCoNo: string; finPrdtCd: string }) =>
+  `${item.productType}|${item.finCoNo}|${item.finPrdtCd}`;
+
+/** 공시 상품의 우리 쪽 정보(번호·노출 여부·정리한 우대조건)를 코드별로 읽습니다. */
+async function loadRegistry(): Promise<Map<string, FssRegistryEntry>> {
+  const { data, error } = await getSupabase().rpc("altf_fss_registry");
   if (error) throwDatabaseError(error);
-  const products = await withChildren(data ?? []);
-  const term = filters.term;
-  return term ? products.filter((product) => product.hasTerm(term)) : products;
+  const entries = Array.isArray(data) ? (data as unknown as FssRegistryEntry[]) : [];
+  return new Map(entries.map((entry) => [codeKey(entry), { ...entry, id: Number(entry.id) }]));
 }
 
-/** 관리자용 전체 목록: 숨긴 상품도 포함하고, 종류로만 거릅니다. */
-export async function listAllProducts(query: Record<string, unknown>): Promise<Product[]> {
-  const { type } = parseFilters({ type: query.type });
-  let request = getSupabase().from("products").select("*");
+/** 금감원 실시간 공시 상품 + 우리 쪽 정보 */
+async function loadFssProducts(includeHidden: boolean, type?: ProductType): Promise<Product[]> {
+  const catalog = await getFssCatalog();
+  const items = catalog.products.filter((item) => !type || item.productType === type);
+  if (items.length === 0) return [];
+  const registry = await loadRegistry();
+  return items.flatMap((item) => {
+    const entry = registry.get(codeKey(item));
+    if (!entry || (!includeHidden && !entry.isPublished)) return [];
+    return [Product.fromFss(item, entry, catalog.fetchedAt)];
+  });
+}
+
+/** 관리자가 직접 등록한 상품 (정책 상품·제보 상품) — DB에 저장된 우리 데이터 */
+async function loadManualProducts(includeHidden: boolean, type?: ProductType): Promise<Product[]> {
+  let request = getSupabase().from("products").select("*").eq("source", "manual");
+  if (!includeHidden) request = request.eq("is_published", true);
   if (type) request = request.eq("product_type", type);
   const { data, error } = await request.order("id", { ascending: true });
   if (error) throwDatabaseError(error);
   return withChildren(data ?? []);
 }
 
-/** 노출 중인 상품의 은행 목록 (필터 선택지용) */
-export async function listBanks(): Promise<string[]> {
-  const { data, error } = await getSupabase().from("products").select("bank_name").eq("is_published", true);
-  if (error) throwDatabaseError(error);
-  return [...new Set((data ?? []).map((row) => row.bank_name))].sort((a, b) => a.localeCompare(b, "ko"));
+async function loadAll(includeHidden: boolean, type?: ProductType): Promise<Product[]> {
+  const [manual, fss] = await Promise.all([
+    loadManualProducts(includeHidden, type),
+    loadFssProducts(includeHidden, type),
+  ]);
+  return [...manual, ...fss].sort((a, b) => a.id - b.id);
 }
 
-export async function getProductById(id: string): Promise<Product> {
+/**
+ * 노출 중인 상품 목록. 세후 실수령액 정렬은 사용자 입력(금액·기간)에 따라 달라지므로
+ * 클라이언트의 계산 모듈이 담당하고, 서버는 조건에 맞는 상품과 금리 정보만 제공합니다.
+ */
+export async function listProducts(query: Record<string, unknown>): Promise<Product[]> {
+  const filters = parseFilters(query);
+  const products = await loadAll(false, filters.type);
+  return products.filter(
+    (product) =>
+      (!filters.bank || product.bankName === filters.bank) &&
+      (!filters.term || product.hasTerm(filters.term)),
+  );
+}
+
+/** 관리자용 전체 목록: 숨긴 상품도 포함하고, 종류로만 거릅니다. */
+export async function listAllProducts(query: Record<string, unknown>): Promise<Product[]> {
+  const { type } = parseFilters({ type: query.type });
+  return loadAll(true, type);
+}
+
+/** 노출 중인 상품의 은행 목록 (필터 선택지용) */
+export async function listBanks(): Promise<string[]> {
+  const products = await loadAll(false);
+  return [...new Set(products.map((product) => product.bankName))].sort((a, b) => a.localeCompare(b, "ko"));
+}
+
+/**
+ * 상품 상세 (노출 중인 상품만).
+ * 공시 상품은 금감원에서 받은 최신 정보로 보여 주고, 지금 공시되지 않는 상품이면 404입니다.
+ */
+export async function getProductById(
+  id: string,
+  options: { includeHidden?: boolean } = {},
+): Promise<Product> {
   const productId = numericId(id);
-  const { data, error } = await getSupabase()
-    .from("products")
-    .select("*")
-    .eq("id", productId)
-    .eq("is_published", true)
-    .maybeSingle();
+  let request = getSupabase().from("products").select("*").eq("id", productId);
+  if (!options.includeHidden) request = request.eq("is_published", true);
+  const { data, error } = await request.maybeSingle();
   if (error) throwDatabaseError(error);
   if (!data) throw new HttpError(404, "상품을 찾을 수 없습니다.");
   const children = await loadChildren([productId]);
-  return Product.fromDatabase(data, children.options.get(productId), children.conditions.get(productId));
+  if (data.source === "manual") {
+    return Product.fromDatabase(data, children.options.get(productId), children.conditions.get(productId));
+  }
+  const catalog = await getFssCatalog();
+  const item = catalog.products.find(
+    (candidate) =>
+      candidate.productType === data.product_type &&
+      candidate.finCoNo === data.fin_co_no &&
+      candidate.finPrdtCd === data.fin_prdt_cd,
+  );
+  if (!item) {
+    throw new HttpError(
+      catalog.status === "live" || catalog.status === "stale" ? 404 : 503,
+      catalog.status === "live" || catalog.status === "stale"
+        ? "지금은 금감원에 공시되지 않는 상품입니다."
+        : "금감원 공시 정보를 불러오지 못했습니다. 잠시 뒤 다시 시도하세요.",
+    );
+  }
+  const conditions = (children.conditions.get(productId) ?? [])
+    .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id)
+    .map((row) => ({ id: Number(row.id), label: row.label, rate: Number(row.rate) }));
+  return Product.fromFss(
+    item,
+    {
+      id: productId,
+      productType: data.product_type,
+      finCoNo: data.fin_co_no,
+      finPrdtCd: data.fin_prdt_cd,
+      isPublished: data.is_published,
+      conditions,
+    },
+    catalog.fetchedAt,
+  );
 }
 
-/** 공시 상품 동기화: 하나의 SQL 트랜잭션으로 저장하고 처리한 상품 수를 돌려줍니다. */
-export async function syncFssProducts(products: FssProductInput[]): Promise<number> {
-  const { data, error } = await getSupabase().rpc("altf_sync_fss_products", {
-    p_products: JSON.parse(JSON.stringify(products)),
-  });
-  if (error) throwDatabaseError(error);
-  return Number(data ?? 0);
+/** 공시 정보 상태와 출처 표시 (화면 하단 "금감원 공시 기준 …" 안내용) */
+export async function getSourceStatus() {
+  const catalog = await getFssCatalog();
+  const months = catalog.products.map((item) => item.disclosureMonth).filter(Boolean);
+  return {
+    status: catalog.status,
+    fetchedAt: catalog.fetchedAt,
+    disclosureMonth: months.length ? months.reduce((a, b) => (a > b ? a : b)) : null,
+    productCount: catalog.products.length,
+    attribution: FSS_ATTRIBUTION,
+  };
 }
 
 /**
@@ -126,24 +202,14 @@ export async function listPopular(
 ): Promise<(Product & { holders: number })[]> {
   const limit =
     query.limit === undefined ? 5 : numberField(query.limit, "limit", { min: 1, max: 20, integer: true });
-  const db = getSupabase();
-  const ranked = await db.rpc("altf_popular_products", { p_limit: limit });
+  const ranked = await getSupabase().rpc("altf_popular_products", { p_limit: limit });
   if (ranked.error) throwDatabaseError(ranked.error);
   const ranking = (ranked.data ?? []).map((row) => ({
     id: Number(row.product_id),
     holders: Number(row.holders),
   }));
   if (ranking.length === 0) return [];
-  const { data, error } = await db
-    .from("products")
-    .select("*")
-    .in(
-      "id",
-      ranking.map((row) => row.id),
-    )
-    .eq("is_published", true);
-  if (error) throwDatabaseError(error);
-  const products = new Map((await withChildren(data ?? [])).map((product) => [product.id, product]));
+  const products = new Map((await loadAll(false)).map((product) => [product.id, product]));
   return ranking.flatMap(({ id, holders }) => {
     const product = products.get(id);
     return product ? [Object.assign(product, { holders })] : [];

@@ -10,6 +10,8 @@ export function profileResponse(row: ProfileRow) {
     provider: row.provider,
     userType: row.user_type,
     isActive: row.is_active,
+    // 예전 스키마(열 없음)에서도 동작하도록 값이 없으면 꺼진 것으로 봅니다.
+    emailAlerts: row.email_alerts === true,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

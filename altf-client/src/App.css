@@ -89,6 +89,19 @@ label {
   text-align: center;
 }
 
+.footer-source {
+  font-size: 0.85rem;
+  margin-top: 0.25rem;
+}
+
+.footer-source-warning {
+  color: #b26a00;
+}
+
+.footer .footer-source-warning {
+  color: #ffd54f;
+}
+
 .footer-note {
   font-size: 0.8rem;
   opacity: 0.7;

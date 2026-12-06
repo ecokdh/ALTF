@@ -1,6 +1,7 @@
 -- 개발·시연용 샘플 상품입니다. (은행명은 원페이저처럼 가상의 A·B·C·D로 표기)
 -- 상품 테이블이 비어 있을 때만 한 번 입력하며, 다시 실행해도 기존 데이터를 지우거나 덮어쓰지 않습니다.
--- 금감원 API 동기화(npm run sync:products)를 실행하면 실제 공시 상품이 추가됩니다.
+-- 가상의 상품이 실제 공시 상품과 섞여 보이지 않도록 "숨김" 상태로 넣습니다. (관리자 화면에서 노출로 바꿀 수 있음)
+-- 실제 은행 상품은 서버가 금감원 오픈 API에서 실시간으로 받아 보여 줍니다.
 do $$
 declare pid bigint;
 begin
@@ -67,5 +68,7 @@ begin
     (pid, 60, 'S', 'F', 4.50, 6.00);
   insert into public.preferential_conditions (product_id, label, rate, sort_order) values
     (pid, '소득 요건 우대', 0.50, 1), (pid, '급여이체 실적', 0.60, 2), (pid, '마케팅 동의', 0.40, 3);
+
+  update public.products set is_published = false where source = 'manual';
 end;
 $$;

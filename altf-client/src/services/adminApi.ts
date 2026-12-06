@@ -1,6 +1,6 @@
 import { authApi } from './http';
-import { arrayOf, expectData, isProduct } from './validation';
-import type { ApiResponse, Product, ProductOption, ProductType } from '../types';
+import { arrayOf, expectData, isAdminProduct } from './validation';
+import type { AdminProduct, ApiResponse, ConditionBatchStatus, ProductOption, ProductType } from '../types';
 
 export interface Kpi {
   days: number;
@@ -38,9 +38,20 @@ export interface ManualProductInput {
 }
 
 // 관리자 API: 서버가 토큰을 검증하고 관리자 여부(403)를 다시 확인합니다.
+export interface ConditionSuggestion {
+  productId: number;
+  conditions: ConditionInput[];
+  /** 숫자가 없거나 애매해서 AI가 뺀 항목 */
+  skipped: string[];
+  /** 원문이 밝힌 우대금리 합계 상한 (%p) */
+  maxTotal: number | null;
+  exceedsMax: boolean;
+  model: string;
+}
+
 export const adminAPI = {
-  getProducts: async (): Promise<ApiResponse<Product[]>> =>
-    expectData((await authApi.get('/api/admin/products')).data, arrayOf(isProduct)),
+  getProducts: async (): Promise<ApiResponse<AdminProduct[]>> =>
+    expectData((await authApi.get('/api/admin/products')).data, arrayOf(isAdminProduct)),
   createProduct: async (payload: ManualProductInput): Promise<ApiResponse<{ id: number }>> =>
     (await authApi.post('/api/admin/products', payload)).data,
   updateProduct: async (id: number, payload: ManualProductInput): Promise<ApiResponse<{ id: number }>> =>
@@ -60,8 +71,17 @@ export const adminAPI = {
   // 이용 지표(원페이저 07 KPI): 최근 days일 기준
   getKpi: async (days: number): Promise<ApiResponse<Kpi>> =>
     (await authApi.get('/api/admin/kpi', { params: { days } })).data,
-  // 금감원 API를 여러 페이지 받아오므로 시간이 걸릴 수 있습니다.
-  sync: async (type?: ProductType): Promise<ApiResponse<Partial<Record<ProductType, number>>>> =>
-    (await authApi.post('/api/admin/sync', type ? { type } : {}, { timeout: 120000 })).data,
+  /** AI가 우대조건 원문을 읽고 만든 초안 (저장하지 않음 · 관리자가 검토 후 저장) */
+  suggestConditions: async (id: number): Promise<ApiResponse<ConditionSuggestion>> =>
+    (await authApi.post(`/api/admin/products/${id}/conditions/suggest`, {}, { timeout: 90000 })).data,
+  // 우대조건 AI 일괄 정리: 아직 정리되지 않은 상품만 서버가 백그라운드로 돌립니다.
+  getConditionBatch: async (): Promise<ApiResponse<ConditionBatchStatus>> =>
+    (await authApi.get('/api/admin/conditions/ai-fill')).data,
+  startConditionBatch: async (): Promise<ApiResponse<ConditionBatchStatus>> =>
+    (await authApi.post('/api/admin/conditions/ai-fill', {})).data,
+  // 1시간을 기다리지 않고 금감원에서 지금 다시 받습니다. (DB에는 공시 내용을 저장하지 않음)
+  refreshFss: async (): Promise<
+    ApiResponse<{ deposit: number; savings: number; fetchedAt: string | null }>
+  > => (await authApi.post('/api/admin/fss/refresh', {}, { timeout: 60000 })).data,
 };
 export default adminAPI;

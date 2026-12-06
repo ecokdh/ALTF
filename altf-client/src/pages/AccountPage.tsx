@@ -110,6 +110,8 @@ interface PasswordInput {
 /** 내 정보: 프로필 수정 · 비밀번호 변경(이메일 가입자) · 계정 비활성화 (8주차 대시보드 방식) */
 export default function AccountPage() {
   const { user, isAdmin, checkAuthStatus, logout } = useAuth();
+  const [alertSaving, setAlertSaving] = useState(false);
+  const [testSending, setTestSending] = useState(false);
   const navigate = useNavigate();
   const [deactivating, setDeactivating] = useState(false);
   const profile = useForm<ProfileInput>({
@@ -188,6 +190,64 @@ export default function AccountPage() {
             저장
           </button>
         </form>
+      </Card>
+
+      <Card aria-labelledby="alerts-title">
+        <h2 id="alerts-title">만기 알림 메일</h2>
+        <p className="help">
+          내 상품의 만기 30일 전, 7일 전, 당일에 한 번씩 메일로 알려 드려요. 메일 주소 외의 정보는 쓰지 않으며
+          언제든 끌 수 있어요.
+        </p>
+        {user.email ? (
+          <>
+            <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontWeight: 400 }}>
+              <input
+                type="checkbox"
+                style={{ width: 'auto', minWidth: 0 }}
+                checked={user.emailAlerts === true}
+                disabled={alertSaving}
+                onChange={async (e) => {
+                  setAlertSaving(true);
+                  try {
+                    await userAPI.updateProfile({ emailAlerts: e.target.checked });
+                    const updated = await checkAuthStatus();
+                    toast.success(
+                      updated.emailAlerts
+                        ? `${updated.email}로 만기 알림을 보내 드릴게요.`
+                        : '만기 알림 메일을 껐습니다.',
+                    );
+                  } catch (error) {
+                    toast.error(messageOf(error));
+                  } finally {
+                    setAlertSaving(false);
+                  }
+                }}
+              />
+              {user.email}로 만기 알림 받기
+            </label>
+            <button
+              type="button"
+              disabled={testSending}
+              onClick={async () => {
+                setTestSending(true);
+                try {
+                  const result = await userAPI.sendTestAlert();
+                  toast.success(
+                    `${result.to}로 테스트 메일을 보냈어요. (만기 30일 안 상품 ${result.items}개)`,
+                  );
+                } catch (error) {
+                  toast.error(messageOf(error));
+                } finally {
+                  setTestSending(false);
+                }
+              }}
+            >
+              {testSending ? '보내는 중...' : '테스트 메일 받기'}
+            </button>
+          </>
+        ) : (
+          <p className="help">이 계정에는 이메일 주소가 없어 알림 메일을 받을 수 없어요. (네이버 로그인)</p>
+        )}
       </Card>
 
       {isEmailAccount && (

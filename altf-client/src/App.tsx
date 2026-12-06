@@ -26,12 +26,13 @@ import AboutPage from './pages/AboutPage';
 import Header from './components/Header';
 import MaturityAlertBar from './components/MaturityAlertBar';
 import VisitTracker from './components/VisitTracker';
+import DataSourceNote from './components/DataSourceNote';
 import NotFound from './components/NotFound';
 
 // Styles
 import GlobalStyles from './styles/GlobalStyles';
 
-// React Query Client: 공시 금리는 하루 1회 동기화되므로 5분 캐시면 충분합니다.
+// React Query Client: 서버가 금감원 공시를 1시간 단위로 받아 오므로 5분 캐시면 충분합니다.
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -98,7 +99,8 @@ function App() {
               </Routes>
             </main>
             <footer className="footer">
-              <p>© 2026 ALTF · 금융감독원 금융상품통합비교공시 데이터 기반 정보 제공 서비스</p>
+              <p>© 2026 ALTF · 예·적금 세후 비교 정보 제공 서비스</p>
+              <DataSourceNote />
               <p className="footer-note">
                 ALTF는 상품을 추천·중개하지 않으며, 실제 금리·조건은 가입 전 은행에서 확인하세요.
               </p>

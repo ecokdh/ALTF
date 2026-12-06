@@ -238,7 +238,7 @@ function ComparePage() {
                   productId: row.product.id,
                   appliedRate: row.appliedRate,
                   interestType: row.option.interestType,
-                  input,
+                  input: { ...input, amount: row.appliedAmount },
                 })}
                 onToggleCondition={(conditionId) =>
                   setSelection((current) => toggleCondition(current, row.product.id, conditionId))

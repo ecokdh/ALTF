@@ -10,8 +10,16 @@ const userBody = (body: unknown): { data: { user: AppUser } } => {
 
 // 내 정보(로그인 사용자)와 회원 관리(관리자) API
 export const userAPI = {
-  updateProfile: async (payload: { name: string; avatar: string }) =>
+  updateProfile: async (payload: { name?: string; avatar?: string; emailAlerts?: boolean }) =>
     userBody((await authApi.put('/api/users/profile', payload)).data),
+  /** 만기 알림 메일이 실제로 오는지 지금 바로 한 통 받아 봅니다. (10분에 한 번) */
+  sendTestAlert: async (): Promise<{ to: string; items: number }> => {
+    const body: unknown = (await authApi.post('/api/users/alerts/test', {})).data;
+    const data = isRecord(body) ? body.data : undefined;
+    if (!isRecord(data) || typeof data.to !== 'string' || typeof data.items !== 'number')
+      throw new Error('서버 응답 형식이 올바르지 않습니다.');
+    return { to: data.to, items: data.items };
+  },
   /** 비밀번호 변경은 Supabase Auth가 직접 처리합니다. (현재 비밀번호 확인 포함) */
   changePassword: async (currentPassword: string, password: string) => {
     const { error } = await requireSupabase().auth.updateUser({

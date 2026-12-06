@@ -7,5 +7,6 @@ const router = Router();
 router.get("/", controller.list);
 router.get("/banks", controller.banks);
 router.get("/popular", controller.popular);
+router.get("/source", controller.source);
 router.get("/:id", controller.get);
 export default router;

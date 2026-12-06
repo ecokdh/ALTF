@@ -12,6 +12,11 @@ router.put("/products/:id", controller.updateProduct);
 router.delete("/products/:id", controller.deleteProduct);
 router.patch("/products/:id/publish", controller.setPublished);
 router.put("/products/:id/conditions", controller.replaceConditions);
-router.post("/sync", controller.sync);
+// AI 분석은 비용이 드는 외부 호출이라 관리자만, 저장 없이 초안만 돌려줍니다.
+router.post("/products/:id/conditions/suggest", controller.suggestConditions);
+// 아직 정리되지 않은 상품만 한 번에 AI로 정리해 저장합니다. (백그라운드 실행, GET으로 진행 상황 확인)
+router.get("/conditions/ai-fill", controller.conditionBatchStatus);
+router.post("/conditions/ai-fill", controller.startConditionBatch);
+router.post("/fss/refresh", controller.refreshFss);
 router.get("/kpi", eventsController.kpi);
 export default router;

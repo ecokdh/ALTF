@@ -8,6 +8,8 @@ jest.mock("../src/services/products.service");
 jest.mock("../src/services/users.service");
 jest.mock("../src/services/requests.service");
 jest.mock("../src/services/events.service");
+jest.mock("../src/services/conditionParser.service");
+jest.mock("../src/services/conditionBatch.service");
 import request from "supertest";
 import createApp from "../src/app";
 import { getSupabase } from "../src/config/supabase";
@@ -25,6 +27,7 @@ const profile: ProfileRow = {
   provider: "email",
   user_type: "user",
   is_active: true,
+  email_alerts: false,
   created_at: "2026-11-01",
   updated_at: "2026-11-01",
 };
@@ -58,6 +61,7 @@ const userRoutes: [string, string][] = [
   ["delete", "/api/my-products/1"],
   ["put", "/api/users/profile"],
   ["delete", "/api/users/account"],
+  ["post", "/api/users/alerts/test"],
   ["get", "/api/requests/mine"],
   ["post", "/api/requests"],
 ];
@@ -68,7 +72,10 @@ const adminRoutes: [string, string][] = [
   ["delete", "/api/admin/products/1"],
   ["patch", "/api/admin/products/1/publish"],
   ["put", "/api/admin/products/1/conditions"],
-  ["post", "/api/admin/sync"],
+  ["post", "/api/admin/fss/refresh"],
+  ["post", "/api/admin/products/1/conditions/suggest"],
+  ["get", "/api/admin/conditions/ai-fill"],
+  ["post", "/api/admin/conditions/ai-fill"],
   ["get", "/api/admin/kpi"],
   ["get", "/api/users/all"],
   ["put", "/api/users/11111111-1111-4111-8111-111111111111/type"],
@@ -92,7 +99,7 @@ test.each(adminRoutes)("일반 사용자 %s %s 요청은 403", async (method, ur
 test.each(adminRoutes)("관리자 %s %s 요청은 컨트롤러로 전달", async (method, url) => {
   asAdmin();
   const result = await request(app)[method as "get"](url).set("Authorization", "Bearer admin-token");
-  expect([200, 201, 204]).toContain(result.status);
+  expect([200, 201, 202, 204]).toContain(result.status);
 });
 
 test("GET /api/auth/me는 토큰으로 확인한 프로필을 camelCase로 돌려준다", async () => {

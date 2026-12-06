@@ -3,8 +3,7 @@ import type { Json, ProductType } from "../types/database.types";
 import type { ProductOption } from "../types/product.types";
 import HttpError from "../utils/httpError";
 import { numberField, numericId, objectBody, textField } from "../utils/input";
-import { fetchFssProducts } from "./fss.service";
-import { syncFssProducts } from "./products.service";
+import { getFssCatalog } from "./fssCatalog.service";
 
 const PRODUCT_TYPES: ProductType[] = ["deposit", "savings"];
 // 검증을 마친 일반 객체를 RPC의 jsonb 인자로 넘깁니다.
@@ -131,7 +130,7 @@ export async function setPublished(id: string, body: unknown): Promise<{ id: num
   return { id: Number(data.id), isPublished: data.is_published };
 }
 
-/** 직접 등록 상품만 삭제할 수 있습니다. 공시 상품은 다음 동기화 때 다시 생기므로 숨김을 사용합니다. */
+/** 직접 등록 상품만 삭제할 수 있습니다. 공시 상품은 금감원에서 계속 오므로 숨김을 사용합니다. */
 export async function deleteManualProduct(id: string): Promise<void> {
   const productId = numericId(id);
   const { data, error } = await getSupabase()
@@ -145,19 +144,23 @@ export async function deleteManualProduct(id: string): Promise<void> {
   if (!data) throw new HttpError(404, "삭제할 직접 등록 상품이 없습니다. 공시 상품은 숨김으로 처리하세요.");
 }
 
-/** 관리자 화면의 "지금 동기화" 버튼: 금감원 API → DB (종류별로 하나의 트랜잭션) */
-export async function runFssSync(
-  body: unknown,
-  apiKey = process.env.FSS_API_KEY?.trim() ?? "",
-): Promise<Partial<Record<ProductType, number>>> {
-  if (!apiKey) throw new HttpError(503, "서버 .env에 FSS_API_KEY가 없어 동기화할 수 없습니다.");
-  const { type } = objectBody(body ?? {});
-  if (type !== undefined && !PRODUCT_TYPES.includes(type as ProductType))
-    throw new HttpError(400, "'type'은 deposit 또는 savings여야 합니다.");
-  const types = type ? [type as ProductType] : PRODUCT_TYPES;
-  const result: Partial<Record<ProductType, number>> = {};
-  for (const productType of types) {
-    result[productType] = await syncFssProducts(await fetchFssProducts(productType, apiKey));
+/**
+ * 관리자 화면의 "금감원 다시 불러오기" 버튼: 1시간을 기다리지 않고 지금 금감원에서 다시 받습니다.
+ * 공시 내용은 DB에 저장하지 않으며(약관 제9조 ③), 새 상품 코드만 등록됩니다.
+ */
+export async function refreshFss(): Promise<{ deposit: number; savings: number; fetchedAt: string | null }> {
+  if (!process.env.FSS_API_KEY?.trim())
+    throw new HttpError(503, "서버 .env에 FSS_API_KEY가 없어 금감원 정보를 불러올 수 없습니다.");
+  let catalog;
+  try {
+    catalog = await getFssCatalog({ force: true });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(
+      502,
+      `금감원 정보를 불러오지 못했습니다: ${error instanceof Error ? error.message : ""}`,
+    );
   }
-  return result;
+  const count = (type: ProductType) => catalog.products.filter((item) => item.productType === type).length;
+  return { deposit: count("deposit"), savings: count("savings"), fetchedAt: catalog.fetchedAt };
 }

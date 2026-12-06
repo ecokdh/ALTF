@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled from '@emotion/styled';
 import { ClipLoader } from 'react-spinners';
 import { toast } from 'react-toastify';
-import { FaPlus } from 'react-icons/fa';
+import { FaDownload, FaPlus } from 'react-icons/fa';
+import MyDataDemo from '../components/MyDataDemo';
 import MyProductForm from '../components/MyProductForm';
 import { useAuth } from '../contexts/AuthContext';
 import { myProductAPI } from '../services/myProductApi';
@@ -247,6 +248,24 @@ function MyProductsPage() {
     },
     onError: (error) => toast.error(messageOf(error)),
   });
+  // 마이데이터 시연: 고른 가상 계좌를 차례로 내 상품에 등록합니다.
+  const [showMyData, setShowMyData] = useState(false);
+  const importMutation = useMutation({
+    mutationFn: async (inputs: MyProductInput[]) => {
+      for (const input of inputs) await myProductAPI.create(input);
+      return inputs.length;
+    },
+    onSuccess: (count) => {
+      toast.success(`가상 계좌 ${count}개를 내 상품에 등록했어요. (시연)`);
+      trackEvent('product_register');
+      setShowMyData(false);
+      void refresh();
+    },
+    onError: (error) => {
+      toast.error(messageOf(error));
+      void refresh();
+    },
+  });
   const deleteMutation = useMutation({
     mutationFn: myProductAPI.remove,
     onSuccess: () => {
@@ -270,10 +289,15 @@ function MyProductsPage() {
           <h1>내 상품</h1>
           <p>{user?.name}님이 가입한 예·적금의 만기와 예상 수령액이에요.</p>
         </div>
-        {!form && (
-          <AddButton type="button" onClick={() => setForm({ mode: 'create', initial: {} })}>
-            <FaPlus /> 직접 등록
-          </AddButton>
+        {!form && !showMyData && (
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <AddButton type="button" onClick={() => setShowMyData(true)}>
+              <FaDownload /> 마이데이터로 불러오기 (시연)
+            </AddButton>
+            <AddButton type="button" onClick={() => setForm({ mode: 'create', initial: {} })}>
+              <FaPlus /> 직접 등록
+            </AddButton>
+          </div>
         )}
       </Heading>
 
@@ -282,6 +306,16 @@ function MyProductsPage() {
         <NameNotice role="note">
           아직 이름이 정해지지 않았어요. <Link to="/account">내 정보에서 이름 설정하기</Link>
         </NameNotice>
+      )}
+
+      {showMyData && (
+        <MyDataDemo
+          today={today}
+          existing={listQuery.data?.data ?? []}
+          saving={importMutation.isPending}
+          onImport={(inputs) => importMutation.mutate(inputs)}
+          onClose={() => setShowMyData(false)}
+        />
       )}
 
       {form && formReady && (

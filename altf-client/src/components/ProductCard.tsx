@@ -100,9 +100,28 @@ const Bottom = styled.div`
   border-top: 1px solid ${colors.border};
   padding-top: 0.75rem;
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
+  align-items: center;
   gap: 0.75rem;
+
+  /* 왼쪽(우대조건·안내)은 남는 폭을 쓰고, 버튼은 줄을 바꾸지 않고 항상 오른쪽에 둡니다. */
+  > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  > :last-child {
+    flex: none;
+    margin-left: auto;
+  }
+
+  /* 휴대폰처럼 좁은 화면에서만 버튼을 아래 줄 오른쪽으로 내립니다. */
+  @media (max-width: 640px) {
+    flex-wrap: wrap;
+    > :last-child {
+      width: 100%;
+      justify-content: flex-end;
+    }
+  }
 `;
 
 const Conditions = styled.fieldset`
@@ -232,7 +251,8 @@ function ProductCard({
         </Badges>
         {row.overLimit && (
           <Warning>
-            <FaExclamationTriangle /> 가입 한도 {formatWon(product.maxLimit ?? 0)}를 넘는 금액이에요.
+            <FaExclamationTriangle /> 가입 한도가 {formatWon(row.appliedAmount)}이라{' '}
+            {formatWon(row.appliedAmount)} 기준으로 계산했어요.
           </Warning>
         )}
       </Title>
@@ -261,7 +281,11 @@ function ProductCard({
             ))}
           </Conditions>
         ) : (
-          <Muted>정리된 우대조건이 없어 기본금리로 계산했어요.</Muted>
+          <Muted>
+            {option.baseRate === null || option.maxRate <= option.baseRate
+              ? '우대금리가 없는 상품이에요. (기본금리 = 최고금리)'
+              : '우대조건을 체크 항목으로 나누지 못해 기본금리로 계산했어요. 상세 보기에서 은행 원문을 확인하세요.'}
+          </Muted>
         )}
         <Actions>
           <Link to={detailHref}>상세 보기</Link>

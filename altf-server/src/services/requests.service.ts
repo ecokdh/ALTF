@@ -3,6 +3,7 @@ import ProductRequest from "../models/productRequest.model";
 import type { ProductRequestInsert, ProductType, RequestStatus } from "../types/database.types";
 import HttpError from "../utils/httpError";
 import { numberField, numericId, objectBody, textField } from "../utils/input";
+import { getProductById } from "./products.service";
 
 const STATUSES: RequestStatus[] = ["pending", "approved", "rejected"];
 
@@ -26,21 +27,13 @@ export async function parseRequestInput(body: unknown): Promise<Omit<ProductRequ
   if (kind === "correction") {
     if (input.productId === undefined || input.productId === null)
       throw new HttpError(400, "정정할 상품(productId)을 선택하세요.");
-    const productId = numericId(String(input.productId));
-    const { data, error } = await getSupabase()
-      .from("products")
-      .select("id, product_type, bank_name, product_name")
-      .eq("id", productId)
-      .eq("is_published", true)
-      .maybeSingle();
-    if (error) throwDatabaseError(error);
-    if (!data) throw new HttpError(404, "상품을 찾을 수 없습니다.");
+    const product = await getProductById(String(input.productId));
     return {
       kind,
-      product_id: productId,
-      product_type: data.product_type,
-      bank_name: data.bank_name,
-      product_name: data.product_name,
+      product_id: product.id,
+      product_type: product.productType,
+      bank_name: product.bankName,
+      product_name: product.productName,
       save_term: saveTerm,
       rate,
       content,

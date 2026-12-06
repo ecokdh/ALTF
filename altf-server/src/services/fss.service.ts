@@ -68,7 +68,7 @@ function toOption(item: FssOptionItem, productType: ProductType): ProductOption 
 }
 
 /**
- * 공시 API 응답(baseList + optionList) → 동기화 입력으로 변환합니다. (순수 함수)
+ * 공시 API 응답(baseList + optionList) → 화면에 보여 줄 상품 형식으로 변환합니다. (순수 함수, DB에 저장하지 않음)
  * - 같은 상품이 여러 공시월로 오면 최신 공시월을 사용합니다.
  * - 금리 옵션이 하나도 없는 상품은 비교할 수 없으므로 제외합니다.
  */
@@ -119,6 +119,8 @@ export function normalizeFss(
 }
 
 type FetchLike = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+/** 금감원이 응답하지 않으면 10초 뒤 포기합니다. */
+const fetchWithTimeout: FetchLike = (url) => fetch(url, { signal: AbortSignal.timeout(10_000) });
 
 /** 공시 API 한 페이지 조회 */
 export async function fetchFssPage(
@@ -126,7 +128,7 @@ export async function fetchFssPage(
   group: string,
   pageNo: number,
   apiKey: string,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = fetchWithTimeout,
 ): Promise<FssResult> {
   const url = new URL(`${FSS_BASE_URL}/${ENDPOINT[productType]}`);
   url.searchParams.set("auth", apiKey);
@@ -147,7 +149,7 @@ export async function fetchFssPage(
 export async function fetchFssProducts(
   productType: ProductType,
   apiKey: string,
-  fetchImpl: FetchLike = fetch,
+  fetchImpl: FetchLike = fetchWithTimeout,
 ): Promise<FssProductInput[]> {
   if (!apiKey) throw new Error("서버 .env에 FSS_API_KEY를 설정하세요.");
   const baseList: FssBaseItem[] = [];

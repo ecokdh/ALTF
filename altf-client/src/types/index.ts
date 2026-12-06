@@ -49,6 +49,29 @@ export interface Product {
   conditions: ProductCondition[];
 }
 
+/** 관리자 목록: 우대조건 AI 정리 결과(saved 저장·empty 나눌 조건 없음·review 검토 필요)와 원문 유무 */
+export type ConditionAiStatus = 'saved' | 'empty' | 'review';
+export interface AdminProduct extends Product {
+  aiStatus: ConditionAiStatus | null;
+  hasConditionText: boolean;
+}
+
+/** 우대조건 AI 일괄 정리 진행 상황 */
+export interface ConditionBatchStatus {
+  running: boolean;
+  total: number;
+  done: number;
+  saved: number;
+  empty: number;
+  review: number;
+  failed: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  stoppedReason: string | null;
+  /** 아직 AI를 돌리지 않은 상품 수 */
+  pending: number;
+}
+
 export interface ProductFilters {
   type?: ProductType;
   term?: number;
@@ -137,3 +160,13 @@ export interface ProductRequestInput {
 
 /** 인기 상품: 상품 정보 + 내 상품에 담은 사람 수 */
 export type PopularProduct = Product & { holders: number };
+
+/** 금감원 공시 정보 상태 (GET /api/products/source) — 출처 표시(오픈 API 약관 제9조 ④)에 씁니다. */
+export interface FssSource {
+  /** live: 최근 1시간 안에 받음 / stale: 다시 받기 실패, 직전 정보 / unavailable: 받지 못함 / disabled: 서버에 인증키 없음 */
+  status: 'live' | 'stale' | 'unavailable' | 'disabled';
+  fetchedAt: string | null;
+  disclosureMonth: string | null;
+  productCount: number;
+  attribution: string;
+}

@@ -7,6 +7,7 @@ import { getSupabase } from "../src/config/supabase";
 import * as admin from "../src/services/admin.service";
 import { listAllProducts } from "../src/services/products.service";
 import { fetchFssProducts } from "../src/services/fss.service";
+import { resetFssCatalog } from "../src/services/fssCatalog.service";
 import { createFakeSupabase, sampleTables } from "./helpers/fakeSupabase";
 
 let fake: ReturnType<typeof createFakeSupabase>;
@@ -101,14 +102,13 @@ describe("관리자 작업", () => {
     await expect(admin.saveManualProduct("abc", manual())).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  test("관리자 목록에는 숨긴 상품도 나온다", async () => {
+  test("관리자 목록에는 숨긴 상품도 나온다 (금감원 인증키가 없으면 직접 등록 상품만)", async () => {
     const all = await listAllProducts({});
     expect(all.map((p) => [p.id, p.isPublished])).toEqual([
       [1, true],
       [2, true],
       [3, true],
       [4, false],
-      [5, false],
     ]);
   });
 
@@ -121,14 +121,56 @@ describe("관리자 작업", () => {
   test("직접 등록 상품만 삭제할 수 있다 (공시 상품은 숨김)", async () => {
     await expect(admin.deleteManualProduct("5")).rejects.toMatchObject({ statusCode: 404 });
     await admin.deleteManualProduct("4");
-    expect(fake.tables.products!.map((p) => p.id)).toEqual([1, 2, 3, 5]);
+    expect(fake.tables.products!.map((p) => p.id)).toEqual([1, 2, 3, 5, 6]);
   });
 
-  test("동기화: 인증키가 없으면 503, 있으면 종류별로 받아 저장한다", async () => {
-    await expect(admin.runFssSync({}, "")).rejects.toMatchObject({ statusCode: 503 });
-    jest.mocked(fetchFssProducts).mockResolvedValue([]);
-    expect(await admin.runFssSync({ type: "savings" }, "key")).toEqual({ savings: 0 });
-    expect(fetchFssProducts).toHaveBeenCalledWith("savings", "key");
-    await expect(admin.runFssSync({ type: "loan" }, "key")).rejects.toMatchObject({ statusCode: 400 });
+  test("금감원 다시 불러오기: 인증키가 없으면 503, 있으면 받아서 개수만 알려 주고 새 코드만 등록한다", async () => {
+    const previous = process.env.FSS_API_KEY;
+    try {
+      delete process.env.FSS_API_KEY;
+      await expect(admin.refreshFss()).rejects.toMatchObject({ statusCode: 503 });
+
+      process.env.FSS_API_KEY = "test-key";
+      resetFssCatalog();
+      const item = {
+        finCoNo: "0099",
+        joinWay: "",
+        joinMember: "",
+        joinDeny: "1" as const,
+        specialCondition: "",
+        maturityInterest: "",
+        etcNote: "",
+        maxLimit: null,
+        disclosureMonth: "202611",
+        bankName: "실제은행",
+        productName: "실제 상품",
+        options: [],
+      };
+      jest
+        .mocked(fetchFssProducts)
+        .mockImplementation(async (type) => [{ ...item, productType: type, finPrdtCd: `${type}-1` }]);
+      const result = await admin.refreshFss();
+      expect(result).toMatchObject({ deposit: 1, savings: 1 });
+      expect(fetchFssProducts).toHaveBeenCalledWith("deposit", "test-key");
+      // DB에는 코드만 (이름·금리 없음)
+      expect(fake.rpc).toHaveBeenCalledWith("altf_register_fss_codes", {
+        p_codes: [
+          { productType: "deposit", finCoNo: "0099", finPrdtCd: "deposit-1" },
+          { productType: "savings", finCoNo: "0099", finPrdtCd: "savings-1" },
+        ],
+      });
+      const added = fake.tables.products!.filter((p) => p.fin_co_no === "0099");
+      expect(added.map((p) => [p.source, p.product_name])).toEqual([
+        ["fss", ""],
+        ["fss", ""],
+      ]);
+
+      jest.mocked(fetchFssProducts).mockRejectedValue(new Error("timeout"));
+      await expect(admin.refreshFss()).rejects.toMatchObject({ statusCode: 502 });
+    } finally {
+      if (previous === undefined) delete process.env.FSS_API_KEY;
+      else process.env.FSS_API_KEY = previous;
+      resetFssCatalog();
+    }
   });
 });
