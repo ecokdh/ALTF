@@ -24,3 +24,16 @@ services:
         sync: false
       - key: FSS_API_KEY
         sync: false
+      # 우대조건 AI 정리 (관리자 화면). 없으면 AI 버튼만 503으로 막히고 나머지는 동작합니다.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5.4-mini
+      # 만기 알림 테스트 메일 (Gmail 주소·앱 비밀번호). 없으면 테스트 메일만 막힙니다.
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      # 선택: 보내는 사람 표시 (비우면 "ALTF <SMTP_USER>")
+      - key: MAIL_FROM
+        sync: false
