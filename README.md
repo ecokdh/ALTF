@@ -8,8 +8,9 @@
 
 | 구분 | 주소 |
 |---|---|
-| 서비스 (Vercel) | 배포 후 추가 |
-| API 서버 (Render) | 배포 후 추가 |
+| 서비스 (Vercel) | https://altf-eight.vercel.app |
+| API 서버 (Render) | https://altf-server.onrender.com |
+| 저장소 | https://github.com/ecokdh/ALTF |
 
 ![홈 화면](docs/screenshots/01-home.png)
 
@@ -214,7 +215,7 @@ DB에는 나눈 조건(`preferential_conditions`)과 처리 기록(`condition_ai
 263개 전체를 처음 돌릴 때 비용은 약 0.2달러(gpt-5.4-mini 기준)입니다.
 
 ### 배포 후 주소 등록
-- Supabase: Site URL을 Vercel 주소로, Redirect URLs에 `https://<vercel 주소>/auth/callback` 추가
+- Supabase: Site URL을 Vercel 주소로, Redirect URLs에 `https://altf-eight.vercel.app/**` 추가
 - Google Cloud: 승인된 JavaScript 원본에 Vercel 주소 추가, 앱을 "프로덕션"으로 게시
 - 네이버 개발자센터: 서비스 URL에 Vercel 주소 추가, 검수 요청
 
